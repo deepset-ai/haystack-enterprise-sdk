@@ -86,7 +86,7 @@ code-quality = [
   "mypy==2.4.1",
   "pre-commit==4.6.2",
   "types-aiofiles==25.1.0.20260518",
-  "types-tabulate==0.10.0.20260508",
+  "types-tabulate==0.10.0.20261006",
 ]
 
 [tool.uv.build-backend]
