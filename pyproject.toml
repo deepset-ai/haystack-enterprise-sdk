@@ -82,7 +82,7 @@ test = [
   "respx==0.23.1",
 ]
 code-quality = [
-  "ruff==0.17.5",
+  "ruff==0.17.6",
   "mypy==2.4.1",
   "pre-commit==4.6.2",
   "types-aiofiles==25.1.0.20260518",
