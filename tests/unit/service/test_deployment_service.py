@@ -22,6 +22,7 @@ from haystack_enterprise_sdk._api.deployments import (
     PipelineValidationIssue,
     PipelineValidationResult,
 )
+from haystack_enterprise_sdk._api.optimization import CandidateCheck
 from haystack_enterprise_sdk._api.pipeline_versions import FailedToPublishPipelineVersionError
 from haystack_enterprise_sdk._service import pipeline_transform
 from haystack_enterprise_sdk._service.code_bundle import CodeBundle
@@ -1022,3 +1023,54 @@ class TestPipelineVersion:
             await service.deploy(FIXTURE, "svc", comment="c", pipeline_name="pipe", build="code")
 
         versions.pipeline_exists.assert_not_called()
+
+
+@pytest.mark.asyncio
+class TestVerifyCandidate:
+    async def test_resolves_the_service_and_workspace_and_asks_the_platform(
+        self, service: MockedDeploymentService
+    ) -> None:
+        deployment = _deployment()
+        workspace_id, goal, run, candidate = uuid4(), uuid4(), uuid4(), uuid4()
+        service._deployments.find_by_name.return_value = deployment
+        service._secrets = AsyncMock()  # type: ignore[assignment]
+        service._secrets.get_workspace_id.return_value = workspace_id
+        service._candidates = AsyncMock()  # type: ignore[assignment]
+        service._candidates.verify_source.return_value = CandidateCheck(ok=True)
+
+        check = await service.verify_candidate(
+            "svc",
+            goal_id=goal,
+            run_id=run,
+            candidate_id=candidate,
+            before_config_yaml="before",
+            after_config_yaml="after",
+            own_target=False,
+        )
+
+        assert check.ok
+        service._deployments.find_by_name.assert_awaited_once_with("ws", "svc")
+        service._secrets.get_workspace_id.assert_awaited_once_with("ws")
+        service._candidates.verify_source.assert_awaited_once_with(
+            workspace_id=workspace_id,
+            deployment_id=deployment.deployment_id,
+            goal_id=goal,
+            run_id=run,
+            candidate_id=candidate,
+            before_config_yaml="before",
+            after_config_yaml="after",
+            own_target=False,
+        )
+
+    async def test_an_unknown_service_raises(self, service: MockedDeploymentService) -> None:
+        service._deployments.find_by_name.return_value = None
+
+        with pytest.raises(ServiceNotFoundError):
+            await service.verify_candidate(
+                "missing",
+                goal_id=uuid4(),
+                run_id=uuid4(),
+                candidate_id=uuid4(),
+                before_config_yaml="before",
+                after_config_yaml="after",
+            )
