@@ -73,3 +73,33 @@ class TestVerifySource:
                 before_config_yaml="before",
                 after_config_yaml="after",
             )
+
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            ({"ok": True, "extra": ["/x"]}, CandidateCheck(ok=False, extra=["/x"])),
+            ({"ok": True, "missing": None, "extra": None, "conflicting": None}, CandidateCheck(ok=True)),
+            ({"ok": True}, CandidateCheck(ok=True)),
+            ({"ok": False}, CandidateCheck(ok=False)),
+        ],
+    )
+    async def test_ok_holds_only_when_no_path_is_listed(
+        self,
+        candidates_api: OptimizationCandidatesAPI,
+        mocked_haystack_enterprise_api: Mock,
+        body: dict,
+        expected: CandidateCheck,
+    ) -> None:
+        mocked_haystack_enterprise_api.request.return_value = _resp(codes.OK, json=body)
+
+        check = await candidates_api.verify_source(
+            workspace_id=uuid4(),
+            deployment_id=uuid4(),
+            goal_id=uuid4(),
+            run_id=uuid4(),
+            candidate_id=uuid4(),
+            before_config_yaml="before",
+            after_config_yaml="after",
+        )
+
+        assert check == expected

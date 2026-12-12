@@ -105,9 +105,11 @@ class OptimizationCandidatesAPI:
             f"Failed to check the edit against candidate {candidate_id}.",
         )
         body = response.json()
+        missing, extra, conflicting = (list(body.get(key) or []) for key in ("missing", "extra", "conflicting"))
+        # This gates a pull request: a listed path fails the check whatever ``ok`` the response carries.
         return CandidateCheck(
-            ok=bool(body["ok"]),
-            missing=list(body.get("missing", [])),
-            extra=list(body.get("extra", [])),
-            conflicting=list(body.get("conflicting", [])),
+            ok=bool(body.get("ok")) and not (missing or extra or conflicting),
+            missing=missing,
+            extra=extra,
+            conflicting=conflicting,
         )

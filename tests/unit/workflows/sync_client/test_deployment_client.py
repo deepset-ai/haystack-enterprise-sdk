@@ -11,6 +11,7 @@ from haystack_enterprise_sdk._api.deployments import (
     DeploymentServiceLevel,
     DeploymentStatus,
 )
+from haystack_enterprise_sdk._api.optimization import CandidateCheck
 from haystack_enterprise_sdk._service.deployment_service import DeployResult
 from haystack_enterprise_sdk.workflows.sync_client.deployment_client import DeploymentClient
 
@@ -140,3 +141,32 @@ def test_create_shared_prototype_forwards(async_cls: Mock) -> None:
 
     assert result is prototype
     async_instance.create_shared_prototype.assert_awaited_once_with("svc", options)
+
+
+@patch("haystack_enterprise_sdk.workflows.sync_client.deployment_client.AsyncDeploymentClient")
+def test_verify_candidate_forwards_to_async_client(async_cls: Mock) -> None:
+    async_instance = async_cls.return_value
+    async_instance.verify_candidate = AsyncMock(return_value=CandidateCheck(ok=True))
+    goal, run, candidate = uuid4(), uuid4(), uuid4()
+
+    client = DeploymentClient(api_key="k", workspace_name="ws", api_url="https://api")
+    check = client.verify_candidate(
+        "svc",
+        goal_id=goal,
+        run_id=run,
+        candidate_id=candidate,
+        before_config_yaml="before",
+        after_config_yaml="after",
+        own_target=False,
+    )
+
+    assert check == CandidateCheck(ok=True)
+    async_instance.verify_candidate.assert_awaited_once_with(
+        "svc",
+        goal_id=goal,
+        run_id=run,
+        candidate_id=candidate,
+        before_config_yaml="before",
+        after_config_yaml="after",
+        own_target=False,
+    )

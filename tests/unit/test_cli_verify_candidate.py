@@ -5,13 +5,15 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+import httpx
 import pytest
 from typer.testing import CliRunner, Result
 
 from haystack_enterprise_sdk._api.optimization import CandidateCheck, FailedToVerifyCandidateError
+from haystack_enterprise_sdk._api.secrets import FailedToSetServiceSecretError
 from haystack_enterprise_sdk._service.deployment_service import ServiceNotFoundError
 from haystack_enterprise_sdk._service.pipeline_transform import PipelineTransformError
-from haystack_enterprise_sdk.cli import cli_app
+from haystack_enterprise_sdk.cli import _resolve_io_interactive, cli_app
 
 runner = CliRunner()
 
@@ -34,12 +36,12 @@ def rendered(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return render
 
 
-def _invoke(before: Path, *extra: str) -> Result:
+def _invoke(before: Path, *extra: str, target: str = FIXTURE) -> Result:
     return runner.invoke(
         cli_app,
         [
             "verify-candidate",
-            FIXTURE,
+            target,
             "svc",
             str(CANDIDATE),
             "--goal",
@@ -101,7 +103,13 @@ class TestVerifyCandidateCommand:
         assert client_cls.return_value.verify_candidate.call_args.kwargs["own_target"] is False
 
     @pytest.mark.parametrize(
-        "error", [ServiceNotFoundError("No service"), FailedToVerifyCandidateError("409 source_patch_unavailable")]
+        "error",
+        [
+            ServiceNotFoundError("No service"),
+            FailedToSetServiceSecretError("No workspace"),
+            FailedToVerifyCandidateError("409 source_patch_unavailable"),
+            httpx.ReadTimeout("timed out"),
+        ],
     )
     @patch("haystack_enterprise_sdk.cli.DeploymentClient")
     def test_a_check_that_cannot_run_exits_1_with_the_reason(
@@ -128,3 +136,47 @@ class TestVerifyCandidateCommand:
         result = _invoke(tmp_path / "missing.yaml")
 
         assert result.exit_code == 2
+
+    @patch("haystack_enterprise_sdk.cli.DeploymentClient")
+    def test_the_edit_renders_with_the_given_options_and_never_prompts(
+        self, client_cls: Mock, before: Path, rendered: Mock, tmp_path: Path
+    ) -> None:
+        client_cls.return_value.verify_candidate.return_value = CandidateCheck(ok=True)
+        io_config = tmp_path / "io.yaml"
+        io_config.write_text("inputs:\n  query:\n    - r.query\noutputs:\n  answers: g.replies\n", encoding="utf-8")
+
+        result = _invoke(before, "--entrypoint", "build_pipeline", "--io-config", str(io_config))
+
+        assert result.exit_code == 0, result.stdout
+        args, kwargs = rendered.call_args
+        assert args == (Path(FIXTURE).resolve(),)
+        assert kwargs["entrypoint"] == "build_pipeline"
+        assert kwargs["inputs"] == {"query": ["r.query"]}
+        assert kwargs["outputs"] == {"answers": "g.replies"}
+        assert kwargs["io_resolver"].func is _resolve_io_interactive
+        assert kwargs["io_resolver"].keywords["mode"] == "warn"
+
+    @patch("haystack_enterprise_sdk.cli.DeploymentClient")
+    def test_a_binary_before_file_exits_1_before_rendering(
+        self, client_cls: Mock, tmp_path: Path, rendered: Mock
+    ) -> None:
+        before = tmp_path / "before.yaml"
+        before.write_bytes(b"\x1f\x8b\x08\x00\xff\xfe")
+
+        result = _invoke(before)
+
+        assert result.exit_code == 1
+        assert "Could not read --before" in result.stdout
+        rendered.assert_not_called()
+        client_cls.return_value.verify_candidate.assert_not_called()
+
+    @patch("haystack_enterprise_sdk.cli.DeploymentClient")
+    def test_a_directory_target_is_refused(
+        self, client_cls: Mock, before: Path, tmp_path: Path, rendered: Mock
+    ) -> None:
+        result = _invoke(before, target=str(tmp_path))
+
+        assert result.exit_code == 1
+        assert "built as code" in result.stdout
+        rendered.assert_not_called()
+        client_cls.return_value.verify_candidate.assert_not_called()

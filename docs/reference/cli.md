@@ -228,6 +228,10 @@ paths that are missing, extra or conflicting, and exits 1. `--output result.json
 If the repository renders the same pipeline for other services (for example, other regions), check each of
 them with `--other-target`: only extra changes count there, since their values are their own.
 
+Render `before.yaml` with the same `--entrypoint`, `--python` and `--io-config` you pass to `verify-candidate`.
+The command cannot detect a mismatch, and one shows up as extra paths. Services built as code (a directory
+target) are not supported yet.
+
 ## Python API
 
 The generated reference for the Python clients is under **API Docs** in the navigation.

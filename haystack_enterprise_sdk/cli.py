@@ -2299,7 +2299,12 @@ def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
     goal: UUID = typer.Option(..., "--goal", help="Id of the service's AI Operator goal."),
     run: UUID = typer.Option(..., "--run", help="Id of the run that proposed the candidate."),
     before: Path = typer.Option(
-        ..., "--before", exists=True, dir_okay=False, help="Pipeline YAML rendered before the edit (deploy --dry-run)."
+        ...,
+        "--before",
+        exists=True,
+        dir_okay=False,
+        help="Pipeline YAML rendered before the edit by deploy --dry-run, with the same --entrypoint, --python "
+        "and --io-config as this command.",
     ),
     other_target: bool = typer.Option(
         False, "--other-target", help="TARGET renders another service than the candidate's, with its own values."
@@ -2327,6 +2332,9 @@ def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
     When the repository renders the same pipeline for other services (other regions or environments), check
     each of them with --other-target: only extra changes are checked there, since their values are their own.
 
+    Render --before with the same --entrypoint, --python and --io-config as this command: a mismatch cannot be
+    detected and shows up as extra paths. Services built as code (a directory TARGET) are not supported yet.
+
     Exit code 0 when the edit passes, 1 when it does not or the check could not run. Nothing is stored.
 
     :param target: Path to the Python file or platform pipeline YAML that defines the pipeline, with the edit.
@@ -2351,6 +2359,14 @@ def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
     `haystack-enterprise verify-candidate pipeline.py my-service CANDIDATE --goal GOAL --run RUN --before before.yaml`
     """
     target = target.resolve()
+    if target.is_dir():
+        typer.echo("verify-candidate does not support services built as code (a directory TARGET) yet.")
+        raise typer.Exit(1)
+    try:
+        before_yaml = before.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        typer.echo(f"Could not read --before '{before}' as pipeline YAML: {err}")
+        raise typer.Exit(1)  # noqa: B904
     io_config_path = _resolve_io_config_path(target, io_config)
     io_cfg = _load_io_config(io_config_path) if io_config_path is not None else IoConfig()
     # Never prompts: the I/O mapping must match the one --before was rendered with.
@@ -2364,12 +2380,15 @@ def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
             goal_id=goal,
             run_id=run,
             candidate_id=candidate_id,
-            before_config_yaml=before.read_text(encoding="utf-8"),
+            before_config_yaml=before_yaml,
             after_config_yaml=after_yaml,
             own_target=not other_target,
         )
     except (ServiceNotFoundError, FailedToSetServiceSecretError, FailedToVerifyCandidateError) as err:
         typer.echo(str(err))
+        raise typer.Exit(1)  # noqa: B904
+    except httpx.HTTPError as err:
+        typer.echo(f"Could not reach the platform to check the edit: {err!r}")
         raise typer.Exit(1)  # noqa: B904
 
     result = dataclasses.asdict(check)
