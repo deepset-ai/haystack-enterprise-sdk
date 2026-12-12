@@ -82,10 +82,10 @@ from haystack_enterprise_sdk.workflows.sync_client.files import upload
 upload(
     paths=[Path("./my-files")],
     # workspace_name="my_workspace",  # defaults to DEFAULT_WORKSPACE_NAME
-    blocking=True,  # wait until the files show up in the platform
-    timeout_s=300,  # how long to wait when blocking
+    blocking=True,       # wait until the files show up in the platform
+    timeout_s=300,       # how long to wait when blocking
     show_progress=True,
-    recursive=True,  # include subfolders
+    recursive=True,      # include subfolders
     desired_file_types=[".csv", ".docx", ".html", ".json", ".md", ".txt", ".pdf", ".pptx", ".xlsx", ".xml"],
 )
 ```
