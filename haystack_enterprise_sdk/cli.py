@@ -69,6 +69,7 @@ from haystack_enterprise_sdk._api.oauth import (
     fetch_cli_config,
     revoke,
 )
+from haystack_enterprise_sdk._api.optimization import CandidateCheck, FailedToVerifyCandidateError
 from haystack_enterprise_sdk._api.pipeline_run import DEFAULT_RUN_RETRIES, PipelineRunError
 from haystack_enterprise_sdk._api.pipeline_versions import FailedToPublishPipelineVersionError
 from haystack_enterprise_sdk._api.secrets import FailedToSetServiceSecretError
@@ -1526,8 +1527,20 @@ def _deploy_dry_run(
             output.write_bytes(packed.archive)
             typer.echo(f"Wrote the code bundle to {output}.")
         return
+    config_yaml = _render_yaml(target, entrypoint, python, io_cfg, io_resolver)
+    if output is not None:
+        output.write_text(config_yaml, encoding="utf-8")
+        typer.echo(f"Wrote transformed pipeline YAML to {output}.")
+    else:
+        typer.echo(config_yaml)
+
+
+def _render_yaml(
+    target: Path, entrypoint: Optional[str], python: Optional[str], io_cfg: IoConfig, io_resolver: Any
+) -> str:
+    """Render ``target`` to platform YAML as a dry run does, or exit 1 with the transform's error."""
     try:
-        config_yaml = build_config_yaml(
+        return build_config_yaml(
             target,
             entrypoint=entrypoint,
             inputs=io_cfg.inputs,
@@ -1539,12 +1552,6 @@ def _deploy_dry_run(
     except PipelineTransformError as err:
         typer.echo(str(err))
         raise typer.Exit(1)  # noqa: B904
-
-    if output is not None:
-        output.write_text(config_yaml, encoding="utf-8")
-        typer.echo(f"Wrote transformed pipeline YAML to {output}.")
-    else:
-        typer.echo(config_yaml)
 
 
 def _stdin_is_tty() -> bool:
@@ -2282,6 +2289,130 @@ def service_status(
             indent=4,
         )
     )
+
+
+@cli_app.command()
+def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
+    target: Path,
+    service_name: str,
+    candidate_id: UUID,
+    goal: UUID = typer.Option(..., "--goal", help="Id of the service's AI Operator goal."),
+    run: UUID = typer.Option(..., "--run", help="Id of the run that proposed the candidate."),
+    before: Path = typer.Option(
+        ...,
+        "--before",
+        exists=True,
+        dir_okay=False,
+        help="Pipeline YAML rendered before the edit by deploy --dry-run, with the same --entrypoint, --python "
+        "and --io-config as this command.",
+    ),
+    other_target: bool = typer.Option(
+        False, "--other-target", help="TARGET renders another service than the candidate's, with its own values."
+    ),
+    output: Optional[Path] = None,
+    entrypoint: Optional[str] = None,
+    python: Optional[str] = None,
+    io_config: Optional[Path] = None,
+    api_key: Optional[str] = None,
+    api_url: Optional[str] = None,
+    workspace_name: str = DEFAULT_WORKSPACE_NAME,
+) -> None:
+    """Check that an edit makes exactly an AI Operator candidate's change, before opening a pull request.
+
+    On a service deployed from git, accepting an AI Operator candidate puts nothing live: the change has to
+    land in the repository and reach the service with its release. This renders TARGET as it is now (with
+    the edit), and has the platform compare it with --before (the same file rendered without the edit) and
+    with the candidate, loading each with the service's secrets. It passes when the edit:
+
+    - changes only the paths in the candidate's patch (otherwise they are listed as extra),
+    - sets them to the candidate's values (otherwise missing),
+    - and the repository has not changed those paths since the commit the patch was made against
+      (otherwise conflicting: the candidate was measured without that change, so a person combines them).
+
+    When the repository renders the same pipeline for other services (other regions or environments), check
+    each of them with --other-target: only extra changes are checked there, since their values are their own.
+
+    Render --before with the same --entrypoint, --python and --io-config as this command: a mismatch cannot be
+    detected and shows up as extra paths. Services built as code (a directory TARGET) are not supported yet.
+
+    Exit code 0 when the edit passes, 1 when it does not or the check could not run. Nothing is stored.
+
+    :param target: Path to the Python file or platform pipeline YAML that defines the pipeline, with the edit.
+    :param service_name: Name of the service the candidate was accepted on.
+    :param candidate_id: Id of the candidate.
+    :param goal: Id of the service's AI Operator goal.
+    :param run: Id of the run that proposed the candidate.
+    :param before: The pipeline YAML rendered from TARGET before the edit, with
+        `haystack-enterprise deploy TARGET SERVICE --dry-run --output before.yaml`.
+    :param other_target: TARGET renders another service the repository deploys the same pipeline to.
+    :param output: Write the result as JSON to this file as well.
+    :param entrypoint: Name of the pipeline instance or factory when the file defines more than one.
+    :param python: Path to the Python interpreter used to load your pipeline.
+    :param io_config: Path to the io-config file. Defaults to `<target>.io.yaml` next to the pipeline file.
+    :param api_key: deepset API key to use for authentication.
+    :param api_url: API URL to use for authentication.
+    :param workspace_name: Workspace of the service. Uses the workspace from the .ENV file by default.
+
+    Example:
+    `haystack-enterprise deploy pipeline.py my-service --dry-run --output before.yaml`
+    (edit the pipeline)
+    `haystack-enterprise verify-candidate pipeline.py my-service CANDIDATE --goal GOAL --run RUN --before before.yaml`
+    """
+    target = target.resolve()
+    if target.is_dir():
+        typer.echo("verify-candidate does not support services built as code (a directory TARGET) yet.")
+        raise typer.Exit(1)
+    try:
+        before_yaml = before.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as err:
+        typer.echo(f"Could not read --before '{before}' as pipeline YAML: {err}")
+        raise typer.Exit(1)  # noqa: B904
+    io_config_path = _resolve_io_config_path(target, io_config)
+    io_cfg = _load_io_config(io_config_path) if io_config_path is not None else IoConfig()
+    # Never prompts: the I/O mapping must match the one --before was rendered with.
+    io_resolver = functools.partial(_resolve_io_interactive, skip_validation=False, mode="warn")
+    after_yaml = _render_yaml(target, entrypoint, python, io_cfg, io_resolver)
+
+    client = DeploymentClient(api_key=api_key, api_url=api_url, workspace_name=workspace_name)
+    try:
+        check = client.verify_candidate(
+            service_name,
+            goal_id=goal,
+            run_id=run,
+            candidate_id=candidate_id,
+            before_config_yaml=before_yaml,
+            after_config_yaml=after_yaml,
+            own_target=not other_target,
+        )
+    except (ServiceNotFoundError, FailedToSetServiceSecretError, FailedToVerifyCandidateError) as err:
+        typer.echo(str(err))
+        raise typer.Exit(1)  # noqa: B904
+    except httpx.HTTPError as err:
+        typer.echo(f"Could not reach the platform to check the edit: {err!r}")
+        raise typer.Exit(1)  # noqa: B904
+
+    result = dataclasses.asdict(check)
+    if output is not None:
+        output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    typer.echo(_describe_check(check))
+    if not check.ok:
+        raise typer.Exit(1)
+
+
+def _describe_check(check: CandidateCheck) -> str:
+    """The check's result for a person: a verdict, then each list of paths that failed it."""
+    if check.ok:
+        return "The edit makes exactly the candidate's change."
+    lines = ["The edit does not make exactly the candidate's change."]
+    for label, pointers in (
+        ("Missing: the candidate's value is not set at", check.missing),
+        ("Extra: the edit also changes", check.extra),
+        ("Conflicting: the repository changed since the patch's commit, at", check.conflicting),
+    ):
+        if pointers:
+            lines.append(label)
+            lines.extend(f"  {pointer}" for pointer in pointers)
+    return "\n".join(lines)
 
 
 @cli_app.command()

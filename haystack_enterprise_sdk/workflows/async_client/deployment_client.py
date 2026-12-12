@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+from uuid import UUID
 
 import structlog
 
@@ -22,6 +23,7 @@ from haystack_enterprise_sdk._api.haystack_enterprise_api import (
     chat_completions_base_url,
     deployment_base_url,
 )
+from haystack_enterprise_sdk._api.optimization import CandidateCheck
 from haystack_enterprise_sdk._api.pipeline_run import DEFAULT_RUN_RETRIES, OnRetry
 from haystack_enterprise_sdk._api.shared_prototypes import SharedPrototype
 from haystack_enterprise_sdk._service.deployment_service import (
@@ -223,6 +225,31 @@ class AsyncDeploymentClient:
         """Return the current deployment (with live runtime status) for ``service_name``."""
         async with self._service() as service:
             return await service.get_service_status(service_name)
+
+    async def verify_candidate(  # pylint: disable=too-many-arguments
+        self,
+        service_name: str,
+        *,
+        goal_id: UUID,
+        run_id: UUID,
+        candidate_id: UUID,
+        before_config_yaml: str,
+        after_config_yaml: str,
+        own_target: bool = True,
+    ) -> CandidateCheck:
+        """Check an edit to a service's repository against an AI Operator candidate. See
+        :meth:`haystack_enterprise_sdk._service.deployment_service.DeploymentService.verify_candidate`.
+        """
+        async with self._service() as service:
+            return await service.verify_candidate(
+                service_name,
+                goal_id=goal_id,
+                run_id=run_id,
+                candidate_id=candidate_id,
+                before_config_yaml=before_config_yaml,
+                after_config_yaml=after_config_yaml,
+                own_target=own_target,
+            )
 
     async def invoke(
         self, service_name: str, *, payload: Optional[Dict[str, Any]] = None, query: Optional[str] = None

@@ -29,6 +29,7 @@ the command name — `haystack-enterprise --verbose upload ./my-files` works,
 | [`run`](#run) | Run a local pipeline in the platform sandbox. |
 | [`deploy`](#deploy) | Push a local pipeline as a new revision of a service, creating the service if it does not exist. |
 | [`service-status`](#service-status) | Show a service deployment's status. |
+| [`verify-candidate`](#verify-candidate) | Check that an edit makes exactly an AI Operator candidate's change. |
 
 There is also a top-level `--version`, which prints the installed SDK version and exits, and
 `--verbose`, described above.
@@ -206,6 +207,30 @@ See [Deploy a pipeline](../guides/deploy-a-pipeline.md) for the full flow.
 ```shell
 haystack-enterprise service-status my-service
 ```
+
+### `verify-candidate`
+
+On a service deployed from git, accepting an AI Operator candidate puts nothing live: the change has to land
+in the repository and reach the service with its release. Before you open the pull request, check the edit.
+Render the pipeline before you change it, make the edit, then compare:
+
+```shell
+haystack-enterprise deploy pipeline.py my-service --dry-run --output before.yaml
+# make the edit
+haystack-enterprise verify-candidate pipeline.py my-service CANDIDATE_ID --goal GOAL_ID --run RUN_ID --before before.yaml
+```
+
+The platform loads both renders and the candidate with the service's secrets. The check passes (exit code 0)
+when the edit changes only the paths in the candidate's patch, sets them to the candidate's values, and the
+repository has not changed those paths since the commit the patch was made against. Otherwise it lists the
+paths that are missing, extra or conflicting, and exits 1. `--output result.json` writes the same as JSON.
+
+If the repository renders the same pipeline for other services (for example, other regions), check each of
+them with `--other-target`: only extra changes count there, since their values are their own.
+
+Render `before.yaml` with the same `--entrypoint`, `--python` and `--io-config` you pass to `verify-candidate`.
+The command cannot detect a mismatch, and one shows up as extra paths. Services built as code (a directory
+target) are not supported yet.
 
 ## Python API
 
