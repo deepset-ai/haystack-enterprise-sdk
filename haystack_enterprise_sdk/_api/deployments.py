@@ -584,6 +584,8 @@ class DeploymentsAPI:
         response = await self._haystack_enterprise_api.post(
             workspace_name=workspace_name,
             endpoint=f"{self._ENDPOINT}/{deployment_id}/revisions/{revision_id}/activate",
+            # The platform warms a serverless revision (up to ~60s) and its fleet preset (up to 150s) before answering.
+            timeout_s=300,
         )
         raise_for_unexpected_status(
             response, (codes.OK,), FailedToActivateRevisionError, f"Failed to activate revision '{revision_id}'."
