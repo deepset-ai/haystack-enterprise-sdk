@@ -2291,7 +2291,7 @@ def service_status(
     )
 
 
-@cli_app.command()
+@cli_app.command(hidden=True)
 def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
     target: Path,
     service_name: str,
@@ -2318,6 +2318,8 @@ def verify_candidate(  # pylint: disable=too-many-arguments,too-many-locals
     workspace_name: str = DEFAULT_WORKSPACE_NAME,
 ) -> None:
     """Check that an edit makes exactly an AI Operator candidate's change, before opening a pull request.
+
+    Internal: the AI Operator workflow in a service's repository calls this; it is hidden from --help.
 
     On a service deployed from git, accepting an AI Operator candidate puts nothing live: the change has to
     land in the repository and reach the service with its release. This renders TARGET as it is now (with

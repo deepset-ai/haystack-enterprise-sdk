@@ -180,3 +180,11 @@ class TestVerifyCandidateCommand:
         assert "built as code" in result.stdout
         rendered.assert_not_called()
         client_cls.return_value.verify_candidate.assert_not_called()
+
+
+def test_the_command_is_hidden_from_help() -> None:
+    result = runner.invoke(cli_app, ["--help"])
+
+    assert result.exit_code == 0
+    assert "deploy" in result.output
+    assert "verify-candidate" not in result.output
