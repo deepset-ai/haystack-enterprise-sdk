@@ -27,6 +27,7 @@ from haystack_enterprise_sdk._api.deployments import (
     PipelineValidationResult,
 )
 from haystack_enterprise_sdk._api.haystack_enterprise_api import HaystackEnterpriseAPI
+from haystack_enterprise_sdk._api.optimization import CandidateCheck, OptimizationCandidatesAPI
 from haystack_enterprise_sdk._api.pipeline_run import (
     DEFAULT_RUN_RETRIES,
     HaystackRunAPI,
@@ -291,6 +292,7 @@ class DeploymentService:
         self._api = api
         self._deployments = DeploymentsAPI(api)
         self._secrets = ServiceSecretsAPI(api)
+        self._candidates = OptimizationCandidatesAPI(api)
         self._skill_repos = SkillReposAPI(api)
         self._pipeline_versions = PipelineVersionsAPI(api)
         self._workspace_name = workspace_name or DEFAULT_WORKSPACE_NAME
@@ -671,6 +673,48 @@ class DeploymentService:
                 f"No service deployment named '{service_name}' in workspace '{self._workspace_name}'."
             )
         return await self._deployments.get_deployment(self._workspace_name, deployment.deployment_id)
+
+    async def verify_candidate(  # pylint: disable=too-many-arguments
+        self,
+        service_name: str,
+        *,
+        goal_id: UUID,
+        run_id: UUID,
+        candidate_id: UUID,
+        before_config_yaml: str,
+        after_config_yaml: str,
+        own_target: bool = True,
+    ) -> CandidateCheck:
+        """Check an edit to the service's repository against an AI Operator candidate waiting for it.
+
+        :param service_name: Name of the service the candidate was accepted on.
+        :param goal_id: Id of the service's AI Operator goal.
+        :param run_id: Id of the run that proposed the candidate.
+        :param candidate_id: Id of the candidate.
+        :param before_config_yaml: The pipeline YAML the repository renders without the edit.
+        :param after_config_yaml: The pipeline YAML the repository renders with the edit.
+        :param own_target: Whether the YAML renders this service, rather than another one the repository
+            deploys the same pipeline to.
+        :raises ServiceNotFoundError: If no service with that name exists.
+        :raises FailedToVerifyCandidateError: If the platform refused or could not compare them.
+        :return: The result of the check.
+        """
+        deployment = await self.find_service(service_name)
+        if deployment is None:
+            raise ServiceNotFoundError(
+                f"No service deployment named '{service_name}' in workspace '{self._workspace_name}'."
+            )
+        workspace_id = await self._secrets.get_workspace_id(self._workspace_name)
+        return await self._candidates.verify_source(
+            workspace_id=workspace_id,
+            deployment_id=deployment.deployment_id,
+            goal_id=goal_id,
+            run_id=run_id,
+            candidate_id=candidate_id,
+            before_config_yaml=before_config_yaml,
+            after_config_yaml=after_config_yaml,
+            own_target=own_target,
+        )
 
     async def invoke(
         self, service_name: str, *, payload: Optional[Dict[str, Any]] = None, query: Optional[str] = None

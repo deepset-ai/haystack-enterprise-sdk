@@ -12,6 +12,7 @@ from haystack_enterprise_sdk._api.deployments import (
     PipelineValidationResult,
 )
 from haystack_enterprise_sdk._api.files import FailedToUploadFileException
+from haystack_enterprise_sdk._api.optimization import CandidateCheck, FailedToVerifyCandidateError
 from haystack_enterprise_sdk._api.pipeline_run import PipelineRunError
 from haystack_enterprise_sdk._api.pipeline_versions import FailedToPublishPipelineVersionError
 from haystack_enterprise_sdk._api.shared_prototypes import (
@@ -59,6 +60,8 @@ structlog.configure(
 log = structlog.get_logger()
 
 __all__ = [
+    "CandidateCheck",
+    "FailedToVerifyCandidateError",
     "AsyncPipelineClient",
     "BaseConfig",
     "ErrorDetail",
