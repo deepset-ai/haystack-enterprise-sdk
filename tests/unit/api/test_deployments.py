@@ -278,6 +278,7 @@ class TestRevisions:
         mocked_haystack_enterprise_api.post.assert_called_once_with(
             workspace_name="ws",
             endpoint=f"deployments/{deployment_id}/revisions/{revision_id}/activate",
+            timeout_s=300,
         )
 
     async def test_activate_revision_failure_raises(
