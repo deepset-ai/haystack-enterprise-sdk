@@ -20,6 +20,8 @@ uv sync --group test
 ```
 
 ### Install pre-commit hooks
+This needs a virtual environment with Python 3.11 or later, for example from
+`uv sync --python 3.12 --all-groups`.
 ```bash
 make hooks
 # or

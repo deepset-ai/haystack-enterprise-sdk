@@ -84,7 +84,8 @@ test = [
 code-quality = [
   "ruff==0.17.8",
   "mypy==2.5.0",
-  "pre-commit==4.6.2",
+  # 3.11+ only: the filelock versions without known vulnerabilities (pulled in through virtualenv) need Python 3.11.
+  "pre-commit==4.6.2; python_version >= '3.11'",
   "types-aiofiles==25.1.0.20260518",
   "types-tabulate==0.10.0.20261206",
 ]
